@@ -37,7 +37,13 @@ export function editablePoints(d) {
     case 'hray': case 'text': case 'arrowUp': case 'arrowDown': return [P('p1', n(1))];
     case 'long': case 'short':
       return [P('p1', t('draw.ed.entry')), P('p2', t('draw.ed.target')), P('p3', t('draw.ed.stop'), true, false)];
-    case 'channel': return [P('p1', n(1)), P('p2', n(2)), P('p3', n(3))];
+    case 'channel': case 'fibext': case 'fibchannel': case 'trendfibtime': case 'fibwedge': case 'pitchfan':
+    case 'rotrect': case 'ellipse': case 'triangle': case 'arc': case 'curve':
+      return [P('p1', n(1)), P('p2', n(2)), P('p3', n(3))];
+    case 'doublecurve':
+      return [P('p1', n(1)), P('p2', n(2)), P('p3', n(3)), P('p4', n(4))];
+    case 'brush': case 'highlighter': case 'path': case 'polyline':
+      return [];
     case undefined: case null: return [];
     default: return [P('p1', n(1)), P('p2', n(2))];
   }

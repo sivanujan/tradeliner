@@ -5,22 +5,27 @@
   <!-- The same policy as server.mjs (PAGE_CSP), for a static copy of the site. Its connect-src also allows any https: server and a local one (Settings → Advanced: Server URL). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://data-stream.binance.vision wss://stream.binance.com:9443 wss://fstream.binance.com wss://ws-feed.exchange.coinbase.com wss://stream.bybit.com wss://stream.bytick.com wss://ws.okx.com:8443 wss://streamer.finance.yahoo.com; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wickline</title>
+  <title>Tradeliner</title>
   <meta name="description" content="Free, open-source charting platform: live crypto, stocks, forex, futures, 100 indicators, your own JavaScript indicators, drawing tools, alerts and multi-chart layouts.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/community.css">
   <link rel="stylesheet" href="css/options.css">
+  <link rel="stylesheet" href="css/pump-scanner.css">
+  <link rel="stylesheet" href="css/kronos-lab.css">
   <script src="js/first-paint.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand" title="Wickline">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="color: var(--accent)">
-        <path d="M12 2.5v19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <rect x="7.5" y="7" width="9" height="10" rx="2.2" fill="currentColor"/>
+    <div class="brand" title="Tradeliner">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M3.5 18.5h17" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M4 15l5-5 3.8 3.2L19 6.5" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M14.8 6.5H19v4.2" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="9" cy="10" r="1.5" fill="#2EBD85"/>
+        <circle cx="12.8" cy="13.2" r="1.5" fill="#2EBD85"/>
       </svg>
-      <span>Wickline</span>
+      <span>Tradeliner</span>
     </div>
 
     <button id="symbol-btn" class="symbol-btn" title="Change symbol (or just start typing)" data-i18n-title="app.hdr.symbolTip">
@@ -50,6 +55,10 @@
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
       <span data-i18n="app.hdr.sc">Screener</span>
     </button>
+    <button id="ps-btn" class="tb-btn" title="Pump Scanner: hourly Binance USDT-M perpetual pump signals" data-i18n-title="app.hdr.psTip">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 18h4V10H4zm6 0h4V6h-4zm6 0h4v-5h-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <span data-i18n="app.hdr.ps">Pump Scanner</span>
+    </button>
     <button id="hm-btn" class="tb-btn" title="Heatmap: the largest stocks in the US and 17 other markets, or the top coins, by sector, sized by market cap and coloured by their move" data-i18n-title="app.hdr.hmTip">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 4h9v9H4zM15 4h5v5h-5zM15 11h5v9h-5zM4 15h9v5H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
       <span data-i18n="app.hdr.hm">Heatmap</span>
@@ -77,6 +86,14 @@
     <button id="alert-btn" class="tb-btn" title="Create a price alert (Alt+A)" data-i18n-title="app.hdr.alertTip">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
       <span data-i18n="app.hdr.alert">Alert</span>
+    </button>
+    <button id="forecast-btn" class="tb-btn kf-hdr-btn" title="Kronos AI Predict (next 6 candles)">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M16 7h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Predict</span>
+    </button>
+    <button id="kl-btn" class="tb-btn" title="Kronos Lab: walk-forward evaluation &amp; cross-sectional ranking">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Kronos Lab</span>
     </button>
     <div class="divider hide-popout"></div>
     <button id="layout-btn" class="tb-btn hide-popout" title="Chart layout" data-i18n-title="app.hdr.layoutTip"></button>
@@ -152,6 +169,34 @@
         <button id="sc-close" class="tb-btn icon" title="Close" aria-label="Close" data-i18n-title="common.close" data-i18n-aria-label="common.close">×</button>
       </div>
       <div id="sc-body" class="sc-body"></div>
+    </section>
+    <section id="pump-scanner" class="editor pump-panel" hidden aria-label="Pump Scanner" data-i18n-aria-label="app.ps.title">
+      <div class="ed-resize" title="Drag to resize" data-i18n-title="common.dragToResize"></div>
+      <div class="ed-bar">
+        <span class="ed-title" data-i18n="app.ps.title">Pump Scanner</span>
+        <div class="ps-bar-tools">
+          <div class="ps-tabs">
+            <button class="ps-tab active" data-ps-tab="signals" data-i18n="ps.tab.signals">Signals</button>
+            <button class="ps-tab" data-ps-tab="journal" data-i18n="ps.tab.journal">Journal</button>
+            <button class="ps-tab" data-ps-tab="settings" data-i18n="common.settings">Settings</button>
+          </div>
+          <button id="ps-scan-now" class="tb-btn" data-i18n="ps.scanNow">Scan now</button>
+        </div>
+        <span class="spacer"></span>
+        <button id="ps-close" class="tb-btn icon" title="Close" aria-label="Close" data-i18n-title="common.close" data-i18n-aria-label="common.close">×</button>
+      </div>
+      <div id="ps-body" class="ps-body"></div>
+    </section>
+    <section id="kronos-lab" class="editor kronos-lab-panel" hidden aria-label="Kronos Lab">
+      <div class="ed-resize" title="Drag to resize" data-i18n-title="common.dragToResize"></div>
+      <div class="ed-bar">
+        <span class="ed-title">Kronos Lab</span>
+        <span class="muted sc-sub">Walk-forward evaluation · No look-ahead · Research only</span>
+        <span class="spacer"></span>
+        <button id="kl-max" class="tb-btn icon" title="Expand / Restore" aria-label="Expand / Restore">⤢</button>
+        <button id="kl-close" class="tb-btn icon" title="Close" aria-label="Close" data-i18n-title="common.close" data-i18n-aria-label="common.close">×</button>
+      </div>
+      <div id="kl-body" class="kl-body"></div>
     </section>
     <section id="heatmap" class="editor heatmap" hidden aria-label="Heatmap" data-i18n-aria-label="app.hm.title">
       <div class="ed-resize" title="Drag to resize" data-i18n-title="common.dragToResize"></div>
@@ -230,6 +275,7 @@
     <div class="side-tabs" role="tablist">
       <button data-tab="watchlist" class="on" role="tab" data-i18n="app.side.watchlist">Watchlist</button>
       <button data-tab="markets" role="tab" data-i18n="app.side.markets">Markets</button>
+      <button data-tab="movers" role="tab" title="Binance 24h Movers (Most Up &amp; Most Down)">Movers</button>
       <button data-tab="alerts" role="tab" data-i18n="app.side.alerts">Alerts <span id="alert-count" class="badge" hidden></span></button>
     </div>
     <section class="side-panel" data-panel="watchlist">
@@ -266,6 +312,34 @@
       </div>
       <div class="wl-cols"><span data-i18n="common.symbol">Symbol</span><span data-i18n="common.last">Last</span><span data-i18n="common.changePct">Chg%</span></div>
       <div id="mk-rows" class="wl-rows mk-rows"></div>
+    </section>
+    <section class="side-panel" data-panel="movers" hidden>
+      <div class="mk-controls mv-controls">
+        <div class="mv-modes" role="group" aria-label="24h direction">
+          <button type="button" data-mv-mode="both" class="on">Both</button>
+          <button type="button" data-mv-mode="up">Most Up</button>
+          <button type="button" data-mv-mode="down">Most Down</button>
+        </div>
+        <div class="mk-row">
+          <select id="mv-market" class="select" aria-label="Binance market">
+            <option value="BINANCEF">Binance Futures (.P)</option>
+            <option value="BINANCE">Binance Spot</option>
+          </select>
+          <select id="mv-vol" class="select mv-vol" aria-label="Minimum 24h volume" title="Minimum 24h USDT volume">
+            <option value="0">All vol</option>
+            <option value="1000000" selected>≥ $1M</option>
+            <option value="10000000">≥ $10M</option>
+            <option value="50000000">≥ $50M</option>
+          </select>
+          <button type="button" id="mv-refresh" class="tb-btn icon mv-refresh" title="Refresh 24h movers" aria-label="Refresh 24h movers">↻</button>
+        </div>
+        <div class="mk-row">
+          <input id="mv-filter" class="mk-filter" placeholder="Filter coin (e.g. BTC, SOL…)" autocomplete="off" spellcheck="false" aria-label="Filter movers">
+        </div>
+        <div class="mk-row"><span id="mv-status" class="muted mk-count"></span></div>
+      </div>
+      <div class="wl-cols"><span>Symbol</span><span>Last</span><span>24h %</span></div>
+      <div id="mv-rows" class="wl-rows mv-rows"></div>
     </section>
     <section class="side-panel" data-panel="alerts" hidden>
       <div class="wl-head">

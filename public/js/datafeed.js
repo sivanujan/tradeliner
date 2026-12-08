@@ -300,7 +300,7 @@ class BinanceFeed {
    * trade. Grouped timeframes (10m from 5m klines) rebuild their newest bar from its klines.
    */
   subscribe({ bars, tick, status }) {
-    let host = 0, retry = 0;
+    let host = 0, retry = 0, everOpened = false;
     const sym = this.ticker.toLowerCase();
     const emitLive = () => { const b = this.liveBar(); if (b) bars([b]); };
     // After a reconnect, klines may have been missed: fetch the newest bar's klines again first.
@@ -321,17 +321,38 @@ class BinanceFeed {
         this.seedTimer = setTimeout(() => seed(ws), Math.min(2000 * 2 ** seedTry++, 60000));
       }
     };
+    const catchUpNative = async (ws) => {
+      try {
+        const rows = await binanceGet(this.src, `${this.cfg.klines}?symbol=${this.ticker}&interval=${this.interval}&limit=3`);
+        if (this.closed || ws !== this.ws || !rows?.length) return;
+        bars(rows.map((k) => { const b = this.rawBar(k); return { ...b, time: b.time + this.shift }; }));
+      } catch { /* ignore; stream will update */ }
+    };
+    const resetWatchdog = (ws) => {
+      clearTimeout(this.watchdogTimer);
+      if (this.closed || ws !== this.ws) return;
+      this.watchdogTimer = setTimeout(() => {
+        if (!this.closed && ws === this.ws) {
+          try { ws.close(); } catch { /* ignore */ }
+        }
+      }, 15000);
+    };
     const connect = () => {
       if (this.closed) return;
       status('connecting');
       const ws = new WebSocket(`${this.cfg.ws[host]}/stream?streams=${sym}@kline_${this.interval}/${sym}@aggTrade`);
       this.ws = ws;
       ws.onopen = () => {
+        const reconnected = everOpened;
+        everOpened = true;
         retry = 0;
         status('live');
+        resetWatchdog(ws);
         if (this.plan.agg && !this.seeded) { seedTry = 0; seed(ws); }
+        else if (!this.plan.agg && reconnected) catchUpNative(ws);
       };
       ws.onmessage = (ev) => {
+        resetWatchdog(ws);
         const d = JSON.parse(ev.data).data;
         if (!d) return;
         if (d.e === 'aggTrade') tick({ time: Math.floor(d.T / 1000) + this.shift, price: +d.p, volume: +d.q });
@@ -345,6 +366,7 @@ class BinanceFeed {
       };
       ws.onclose = () => {
         clearTimeout(this.seedTimer);
+        clearTimeout(this.watchdogTimer);
         if (this.closed) return;
         this.seeded = false;
         status('reconnecting');
@@ -359,6 +381,7 @@ class BinanceFeed {
   close() {
     this.closed = true;
     clearTimeout(this.seedTimer);
+    clearTimeout(this.watchdogTimer);
     try { this.ws?.close(); } catch { /* ignore */ }
   }
 }
@@ -868,6 +891,39 @@ export async function loadUniverse(id) {
     default:
       throw new Error(`Unknown market ${id}`);
   }
+}
+
+/**
+ * Fetches 24h ticker stats for all active Binance USDT pairs (Futures perpetuals or Spot),
+ * used by the Movers tab to rank top 24h gainers and losers.
+ */
+export async function fetchBinanceMovers(market = 'BINANCEF') {
+  const src = market === 'BINANCE' ? 'BINANCE' : 'BINANCEF';
+  const rows = await binanceGet(src, src === 'BINANCE' ? '/api/v3/ticker/24hr?type=MINI' : '/fapi/v1/ticker/24hr');
+  const out = [];
+  for (const r of rows) {
+    const sym = String(r.symbol || '');
+    if (!sym.endsWith('USDT') || sym.includes('_')) continue;
+    if (Number(r.count) <= 0) continue;
+    const price = +r.lastPrice;
+    const change = src === 'BINANCEF' ? +r.priceChangePercent : pct(price, +r.openPrice);
+    const quoteVol = +r.quoteVolume || 0;
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(change)) continue;
+    const base = sym.slice(0, -4);
+    out.push({
+      full: `${src}:${sym}`,
+      symbol: sym,
+      ticker: sym + (SOURCES[src].suffix || ''),
+      base,
+      price,
+      change,
+      volume: quoteVol,
+      high: +r.highPrice || price,
+      low: +r.lowPrice || price,
+      count: Number(r.count) || 0,
+    });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

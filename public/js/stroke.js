@@ -5,7 +5,12 @@ export const STROKE_STYLES = ['solid', 'dashed', 'dotted'];
 export const STROKE_WIDTH = { min: 1, max: 20, default: 2 };
 
 /** Drawings whose line can be restyled: the line tools and the level lines. */
-export const STROKE_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channel', 'hline', 'hray', 'vline', 'avwap']);
+export const STROKE_TOOLS = new Set([
+  'trend', 'ray', 'infoline', 'extended', 'trendangle', 'arrow',
+  'hline', 'hray', 'vline', 'crossline', 'avwap',
+  'channel', 'regtrend', 'flatchannel', 'disjoint',
+  'pitchfork', 'schiff', 'modschiff', 'insidepitchfork',
+]);
 
 /** Thickness a tool draws with until the user picks one (a vertical line has always been thinner). */
 const DEFAULT_WIDTH = { vline: 1.5 };

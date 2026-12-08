@@ -569,6 +569,171 @@ ok('undo / redo: the history keeps the last 100 steps', () => {
   assert.equal(l.items.length, 5);
 });
 
+ok('regtrend and infoline can be selected, rendered, and deleted without breaking hitTest on other lines', () => {
+  const l = makeLayer();
+  place(l, 'trend', { x: 100, y: 500 }, { x: 300, y: 500 });
+  const trendId = l.items[0].id;
+  place(l, 'regtrend', { x: 200, y: 400 }, { x: 500, y: 300 });
+  const regId = l.items[1].id;
+  place(l, 'infoline', { x: 100, y: 300 }, { x: 300, y: 200 });
+  const infoId = l.items[2].id;
+  assert.equal(l.hitTest(200, 500), trendId, 'trend line is still selectable alongside regtrend');
+  assert.equal(l.hitTest(200, 250), infoId, 'infoline is selectable');
+  l.select(trendId);
+  assert.ok(l.deleteSelected(), 'old trend line can be deleted');
+  assert.equal(l.items.some((d) => d.id === trendId), false);
+  l.select(regId);
+  assert.ok(l.deleteSelected(), 'regtrend can be deleted');
+  assert.equal(l.items.some((d) => d.id === regId), false);
+  // Rendering infoline completes without throwing (and draws handles when selected)
+  l.select(infoId);
+  let arcs = 0;
+  const ctx = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    closePath() {}, rect() {}, roundRect() {}, setLineDash() {}, fillText() {},
+    measureText: (s) => ({ width: String(s).length * 6 }),
+    arc() { arcs++; },
+  };
+  l._draw({ useMediaCoordinateSpace: (fn) => fn({ context: ctx, mediaSize: { width: 1000, height: 600 } }) });
+  assert.equal(arcs, 2, 'infoline draws both selection handles');
+});
+
+ok('hitTest ignores malformed saved drawings and setContext assigns missing ids', () => {
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  try {
+    mem.set('wickline.drawings.LEGACY', JSON.stringify([
+      { type: 'trend', p1: { time: 10000, price: 50 }, p2: { time: 30000, price: 50 }, color: '#4FA3F7' },
+      { id: 'bad', type: 'flatchannel', p1: { time: 10000, price: 50 }, p2: { time: 20000, price: 50 } },
+    ]));
+    const l = makeLayer();
+    l.setContext('LEGACY', 1000);
+    assert.ok(l.items[0].id, 'legacy drawing without id gets one');
+    const hit = l.hitTest(200, 500);
+    assert.equal(hit, l.items[0].id, 'valid drawing is still selectable');
+    l.select(hit);
+    assert.ok(l.deleteSelected(), 'legacy drawing can be deleted');
+    assert.equal(l.items.length, 1);
+  } finally { delete globalThis.localStorage; }
+});
+
+ok('all Fibonacci and Gann tools can be placed, hit-tested, rendered, and deleted', () => {
+  const l = makeLayer();
+  const tools2 = ['fibtimezone', 'fibfan', 'fibcircles', 'fibspiral', 'fibarcs', 'gannbox', 'gannsquarefixed', 'gannsquare', 'gannfan'];
+  const tools3 = ['fibext', 'fibchannel', 'trendfibtime', 'fibwedge', 'pitchfan'];
+  const noop = () => {};
+  const ctx = new Proxy({}, {
+    get: (_, k) => (k === 'measureText' ? (s) => ({ width: String(s).length * 6 }) : k === 'roundRect' ? undefined : noop),
+    set: () => true,
+  });
+
+  for (const type of tools2) {
+    assert.equal(TOOLS[type].points, 2, `${type} is 2-point`);
+    const d = place(l, type, { x: 200, y: 400 }, { x: 400, y: 200 });
+    assert.equal(d.type, type);
+    assert.equal(l.hitTest(200, 400), d.id, `${type} is selectable at p1`);
+    l._drawItem(ctx, d, { width: 800, height: 600 }, true);
+    l.select(d.id);
+    assert.ok(l.deleteSelected(), `${type} can be deleted`);
+  }
+
+  for (const type of tools3) {
+    assert.equal(TOOLS[type].points, 3, `${type} is 3-point`);
+    l.setTool(type);
+    l.handleClick({ point: { x: 150, y: 450 } });
+    l.handleClick({ point: { x: 300, y: 250 } });
+    l.handleClick({ point: { x: 420, y: 350 } });
+    const d = l.items.at(-1);
+    assert.equal(d.type, type);
+    assert.ok(d.p3, `${type} stores p3`);
+    assert.equal(l._handles(d).length, 3, `${type} exposes 3 handles`);
+    assert.ok(l.hitTest(150, 450) === d.id || l.hitTest(300, 250) === d.id, `${type} is selectable`);
+    l._drawItem(ctx, d, { width: 800, height: 600 }, true);
+    l.select(d.id);
+    assert.ok(l.deleteSelected(), `${type} can be deleted`);
+  }
+});
+
+ok('all Brushes, Arrows, and Shapes tools can be placed, hit-tested, rendered, and deleted', () => {
+  const l = makeLayer();
+  const noop = () => {};
+  const ctx = new Proxy({}, {
+    get: (_, k) => (k === 'measureText' ? (s) => ({ width: String(s).length * 6 }) : k === 'roundRect' ? undefined : noop),
+    set: () => true,
+  });
+
+  // Freehand brushes: brush, highlighter
+  for (const type of ['brush', 'highlighter']) {
+    l.setTool(type);
+    assert.ok(l.beginDrag(200, 400), `${type} starts freehand drag`);
+    l.dragMove(240, 380);
+    l.dragMove(280, 360);
+    l.endDrag();
+    const d = l.items.at(-1);
+    assert.equal(d.type, type);
+    assert.equal(d.pts.length, 3);
+    assert.equal(l.hitTest(240, 380), d.id, `${type} is selectable`);
+    l._drawItem(ctx, d, { width: 800, height: 600 }, true);
+    l.select(d.id);
+    assert.ok(l.deleteSelected(), `${type} can be deleted`);
+  }
+
+  // 2-point: arrowmarker, circle
+  for (const type of ['arrowmarker', 'circle']) {
+    const d = place(l, type, { x: 200, y: 400 }, { x: 300, y: 400 });
+    assert.equal(d.type, type);
+    assert.equal(l.hitTest(250, 400), d.id, `${type} is selectable`);
+    l._drawItem(ctx, d, { width: 800, height: 600 }, true);
+    l.select(d.id);
+    assert.ok(l.deleteSelected(), `${type} can be deleted`);
+  }
+
+  // 3-point: rotrect, ellipse, triangle, arc, curve
+  for (const type of ['rotrect', 'ellipse', 'triangle', 'arc', 'curve']) {
+    l.setTool(type);
+    l.handleClick({ point: { x: 200, y: 400 } });
+    l.handleClick({ point: { x: 350, y: 300 } });
+    l.handleClick({ point: { x: 260, y: 240 } });
+    const d = l.items.at(-1);
+    assert.equal(d.type, type);
+    assert.equal(l._handles(d).length, 3);
+    assert.equal(l.hitTest(200, 400), d.id, `${type} is selectable`);
+    l._drawItem(ctx, d, { width: 800, height: 600 }, true);
+    l.select(d.id);
+    assert.ok(l.deleteSelected(), `${type} can be deleted`);
+  }
+
+  // 4-point: doublecurve
+  l.setTool('doublecurve');
+  l.handleClick({ point: { x: 150, y: 450 } });
+  l.handleClick({ point: { x: 250, y: 450 } });
+  l.handleClick({ point: { x: 250, y: 250 } });
+  l.handleClick({ point: { x: 350, y: 250 } });
+  const dc = l.items.at(-1);
+  assert.equal(dc.type, 'doublecurve');
+  assert.equal(l._handles(dc).length, 4);
+  assert.equal(l.hitTest(150, 450), dc.id, 'doublecurve is selectable');
+  l._drawItem(ctx, dc, { width: 800, height: 600 }, true);
+  l.select(dc.id);
+  assert.ok(l.deleteSelected(), 'doublecurve can be deleted');
+
+  // Multi-point: path, polyline
+  for (const type of ['path', 'polyline']) {
+    l.setTool(type);
+    l.handleClick({ point: { x: 150, y: 400 } });
+    l.handleClick({ point: { x: 250, y: 320 } });
+    l.handleClick({ point: { x: 350, y: 360 } });
+    assert.ok(l.finishPending(), `${type} finishes via finishPending`);
+    const d = l.items.at(-1);
+    assert.equal(d.type, type);
+    assert.ok(d.pts.length >= 3);
+    assert.equal(l.hitTest(250, 320), d.id, `${type} is selectable`);
+    l._drawItem(ctx, d, { width: 800, height: 600 }, true);
+    l.select(d.id);
+    assert.ok(l.deleteSelected(), `${type} can be deleted`);
+  }
+});
+
 ok('the tools are registered', () => {
   assert.equal(TOOLS.arrowUp.points, 1);
   assert.equal(TOOLS.arrowDown.points, 1);

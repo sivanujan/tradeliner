@@ -19,6 +19,7 @@ import { SymbolSearch } from './search.js';
 import { QuoteList } from './quote-list.js';
 import { cleanList, isSection, sectionName, symbolsOf, addSection, renameSection, removeSection, moveEntry } from './watchlist.js';
 import { MarketBrowser } from './market-browser.js';
+import { MoversPanel } from './movers.js';
 import { MARKET_GROUPS } from './markets.js';
 import { AlertManager, CONDITIONS, alertText, chime } from './alerts.js';
 import { ScriptEditor } from './script-editor.js';
@@ -37,6 +38,8 @@ import { NewsPanel } from './news.js';
 import { TradingPanel } from './trading.js';
 import { HeatmapPanel, groupName as sectorName } from './heatmap.js';
 import { OptionsPanel } from './options.js';
+import { PumpScannerPanel } from './pump-scanner.js';
+import { KronosLabPanel } from './kronos-lab.js';
 import { $, esc, store, formatNumber, smartDecimals, fixed } from './util.js';
 import { t, lang, locale, applyI18n, LANGUAGES, savedLang, setLang } from './i18n.js';
 import {
@@ -67,15 +70,51 @@ const TOOL_ICONS = {
   cursor: svg(`<path d="M12 4v16M4 12h16" ${S}/>`),
   trend: svg(`<path d="M5 19L19 5" ${S}/>${dot(5, 19)}${dot(19, 5)}`),
   ray: svg(`<path d="M5 19L21 3" ${S}/>${dot(5, 19)}${dot(12, 12)}`),
+  infoline: svg(`<path d="M5 19L19 5" ${S}/>${dot(5, 19)}${dot(19, 5)}<rect x="13" y="13" width="7" height="5" rx="1" ${S}/>`),
   extended: svg(`<path d="M2 22L22 2" ${S}/>${dot(8, 16)}${dot(16, 8)}`),
+  trendangle: svg(`<path d="M4 18h16M4 18L18 6" ${S}/><path d="M10 18a6 6 0 0 0-1.5-4" ${S}/>${dot(4, 18)}`),
   arrow: svg(`<path d="M5 19L18 6M11 6h7v7" ${S}/>`),
   channel: svg(`<path d="M3 15L15 3M9 21L21 9" ${S}/>`),
+  regtrend: svg(`<path d="M4 17L20 7" ${S}/><path d="M4 13L20 3M4 21L20 11" ${S} stroke-dasharray="2 2"/>`),
+  flatchannel: svg(`<path d="M4 17h16M4 11L20 5" ${S}/>${dot(4, 17)}${dot(20, 5)}`),
+  disjoint: svg(`<path d="M4 17L20 11M4 7L20 13" ${S}/>${dot(4, 17)}${dot(4, 7)}`),
+  pitchfork: svg(`<path d="M4 19L19 4M11 6L21 16M6 11L16 21" ${S}/>`),
+  schiff: svg(`<path d="M4 15L19 5M10 6L20 14M6 14L16 21" ${S}/>${dot(4, 19)}`),
+  modschiff: svg(`<path d="M7 16L20 5M10 6L21 14M7 14L17 21" ${S}/>${dot(4, 19)}`),
+  insidepitchfork: svg(`<path d="M8 15L20 5M11 7L21 15M6 12L15 20" ${S}/>${dot(4, 19)}`),
   hline: svg(`<path d="M3 12h18" ${S}/>${dot(12, 12)}`),
   hray: svg(`<path d="M7 12h14" ${S}/>${dot(7, 12)}`),
   vline: svg(`<path d="M12 3v18" ${S}/>${dot(12, 12)}`),
+  crossline: svg(`<path d="M3 12h18M12 3v18" ${S}/>${dot(12, 12)}`),
   rect: svg(`<rect x="4.5" y="6.5" width="15" height="11" ${S}/>`),
+  rotrect: svg(`<path d="M12 4l8 8-8 8-8-8z" ${S}/>${dot(12, 4)}${dot(20, 12)}${dot(12, 20)}${dot(4, 12)}`),
+  path: svg(`<path d="M4 17l5-6 4 4 7-8" ${S}/><path d="M16 7h4v4" ${S}/>${dot(4, 17)}${dot(9, 11)}${dot(13, 15)}`),
+  circle: svg(`<circle cx="12" cy="12" r="7.5" ${S}/>${dot(12, 12)}`),
+  ellipse: svg(`<ellipse cx="12" cy="12" rx="8.5" ry="5.5" ${S}/>${dot(3.5, 12)}${dot(20.5, 12)}${dot(12, 6.5)}`),
+  polyline: svg(`<path d="M5 17V9l7-4 7 5-4 8z" ${S}/>${dot(5, 17)}${dot(12, 5)}${dot(19, 10)}`),
+  triangle: svg(`<path d="M5 18L11 5l8 13z" ${S}/>${dot(5, 18)}${dot(11, 5)}${dot(19, 18)}`),
+  arc: svg(`<path d="M5 18A13 13 0 0 1 19 6" ${S}/><path d="M5 18L19 6" ${S} opacity=".45"/>${dot(5, 18)}${dot(19, 6)}`),
+  curve: svg(`<path d="M5 18Q7 6 19 6" ${S}/>${dot(5, 18)}${dot(19, 6)}`),
+  doublecurve: svg(`<path d="M5 18C14 18 10 6 19 6" ${S}/>${dot(5, 18)}${dot(19, 6)}`),
+  brush: svg(`<path d="M19 5l-7.5 7.5a3 3 0 0 1-3 3c-1.5 0-2.5 1-3.5 2.5 2 .5 4.5 0 6-1.5a3 3 0 0 1 3-3L19 5z" ${S}/>`),
+  highlighter: svg(`<path d="M15 4l5 5-8 8-5-5zM7 12l-3 5 3 3 5-3" ${S}/>`),
+  arrowmarker: svg(`<path d="M5 19L17 7M10 7h7v7" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`),
   text: svg(`<path d="M6 6h12M12 6v13" ${S}/>`),
   fib: svg(`<path d="M3 5h18M3 9.5h18M3 13h18M3 19h18" ${S}/>`),
+  fibext: svg(`<path d="M4 17l5-7 4 4" ${S}/><path d="M10 6h10M10 10h10M10 14h10M10 18h10" ${S}/>${dot(4, 17)}${dot(9, 10)}${dot(13, 14)}`),
+  fibchannel: svg(`<path d="M4 15L15 4M7 18L18 7M10 21L21 10" ${S}/>${dot(4, 15)}${dot(15, 4)}${dot(10, 21)}`),
+  fibtimezone: svg(`<path d="M5 4v16M9 4v16M14 4v16M20 4v16" ${S}/>${dot(5, 10)}${dot(9, 14)}`),
+  fibfan: svg(`<path d="M4 19V5M4 19h16M4 19L19 5M4 19L19 10M4 19L19 14M4 19L13 5" ${S}/>${dot(4, 19)}${dot(19, 5)}`),
+  trendfibtime: svg(`<path d="M4 14l4 4 4-4M13 4v16M16.5 4v16M20 4v16" ${S}/>${dot(4, 14)}${dot(8, 18)}${dot(12, 14)}`),
+  fibcircles: svg(`<circle cx="12" cy="12" r="3.5" ${S}/><circle cx="12" cy="12" r="7" ${S}/><circle cx="12" cy="12" r="9.5" ${S}/>${dot(12, 12)}`),
+  fibspiral: svg(`<path d="M12 12a2 2 0 0 1 2 2 4 4 0 0 1-4 4 6.5 6.5 0 0 1-6.5-6.5A9 9 0 0 1 12.5 3" ${S}/>${dot(12, 12)}${dot(14, 14)}`),
+  fibarcs: svg(`<path d="M5 17a7 7 0 0 0 14 0M7.5 17a4.5 4.5 0 0 0 9 0M10 17a2 2 0 0 0 4 0" ${S}/>${dot(12, 17)}`),
+  fibwedge: svg(`<path d="M5 19V5M5 19h15M5 12a7 7 0 0 1 7 7M5 8a11 11 0 0 1 11 11" ${S}/>${dot(5, 19)}`),
+  pitchfan: svg(`<path d="M4 19L19 5M4 19L19 11M4 19L12 5M12 5l7 6" ${S}/>${dot(4, 19)}`),
+  gannbox: svg(`<rect x="4" y="4" width="16" height="16" ${S}/><path d="M4 9.5h16M4 14.5h16M9.5 4v16M14.5 4v16" ${S}/>`),
+  gannsquarefixed: svg(`<rect x="4" y="4" width="16" height="16" ${S}/><path d="M4 4L20 20M4 20L20 4M12 4l8 8-8 8-8-8z" ${S}/>`),
+  gannsquare: svg(`<rect x="4" y="4" width="16" height="16" ${S}/><path d="M4 12h16M12 4v16M4 4L20 20M4 20L20 4" ${S}/>`),
+  gannfan: svg(`<path d="M4 20L20 4M4 20L20 10M4 20L20 15M4 20L14 4M4 20L9 4" ${S}/>${dot(4, 20)}`),
   measure: svg(`<path d="M4 20L20 4M4 14v6h6M20 10V4h-6" ${S}/>`),
   long: svg(`<rect x="4" y="4" width="16" height="8" ${S}/><rect x="4" y="12" width="16" height="6" ${S} stroke-dasharray="2 2"/><path d="M12 9V6" ${S}/>`),
   // Anchored VWAP: a pin at the anchor and the average curving away from it.
@@ -91,14 +130,60 @@ const magnetIcon = (mode) => svg(`<path d="M7 9v2a5 5 0 0 0 10 0V9" stroke="curr
     + (mode === 'strong' ? '<circle cx="14.5" cy="20.5" r="1.4" fill="currentColor"/>' : '')));
 const MAGNET_LABEL = { off: t('app.tool.magnetOff'), weak: t('app.tool.magnetWeak'), strong: t('app.tool.magnetStrong') };
 let magnetMode = MAGNET_MODES.includes(store.get('magnet', 'off')) ? store.get('magnet', 'off') : 'off';
-const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X', avwap: 'Alt+W', arrowUp: 'Alt+↑', arrowDown: 'Alt+↓' };
+const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', hray: 'Alt+J', vline: 'Alt+V', crossline: 'Alt+C', rect: 'Alt+R', fib: 'Alt+F', measure: 'Alt+M', text: 'Alt+X', avwap: 'Alt+W', arrowUp: 'Alt+↑', arrowDown: 'Alt+↓' };
 const TOOL_GROUPS = [
   { id: 'cursor', tools: ['cursor'] },
-  { id: 'lines', tools: ['trend', 'ray', 'extended', 'arrow', 'channel'] },
-  { id: 'levels', tools: ['hline', 'hray', 'vline', 'avwap'] },
-  { id: 'shapes', tools: ['rect', 'text'] },
-  { id: 'symbols', tools: ['arrowUp', 'arrowDown'] },
-  { id: 'fib', tools: ['fib', 'measure'] },
+  {
+    id: 'lines',
+    tools: [
+      'trend', 'ray', 'infoline', 'extended', 'trendangle', 'hline', 'hray', 'vline', 'crossline',
+      'channel', 'regtrend', 'flatchannel', 'disjoint',
+      'pitchfork', 'schiff', 'modschiff', 'insidepitchfork',
+      'arrow',
+    ],
+    sections: [
+      { title: 'LINES', tools: ['trend', 'ray', 'infoline', 'extended', 'trendangle', 'hline', 'hray', 'vline', 'crossline', 'arrow'] },
+      { title: 'CHANNELS', tools: ['channel', 'regtrend', 'flatchannel', 'disjoint'] },
+      { title: 'PITCHFORKS', tools: ['pitchfork', 'schiff', 'modschiff', 'insidepitchfork'] },
+    ],
+  },
+  { id: 'levels', tools: ['hline', 'hray', 'vline', 'crossline', 'avwap'] },
+  {
+    id: 'shapes',
+    tools: [
+      'brush', 'highlighter',
+      'arrowmarker', 'arrow', 'arrowUp', 'arrowDown',
+      'rect', 'rotrect', 'path', 'circle', 'ellipse', 'polyline', 'triangle', 'arc', 'curve', 'doublecurve',
+    ],
+    sections: [
+      { title: 'BRUSHES', tools: ['brush', 'highlighter'] },
+      { title: 'ARROWS', tools: ['arrowmarker', 'arrow', 'arrowUp', 'arrowDown'] },
+      { title: 'SHAPES', tools: ['rect', 'rotrect', 'path', 'circle', 'ellipse', 'polyline', 'triangle', 'arc', 'curve', 'doublecurve'] },
+    ],
+  },
+  { id: 'text', tools: ['text'] },
+  {
+    id: 'fib',
+    tools: [
+      'fib', 'fibext', 'fibchannel', 'fibtimezone', 'fibfan', 'trendfibtime',
+      'fibcircles', 'fibspiral', 'fibarcs', 'fibwedge', 'pitchfan',
+      'gannbox', 'gannsquarefixed', 'gannsquare', 'gannfan',
+    ],
+    sections: [
+      {
+        title: 'FIBONACCI',
+        tools: [
+          'fib', 'fibext', 'fibchannel', 'fibtimezone', 'fibfan', 'trendfibtime',
+          'fibcircles', 'fibspiral', 'fibarcs', 'fibwedge', 'pitchfan',
+        ],
+      },
+      {
+        title: 'GANN',
+        tools: ['gannbox', 'gannsquarefixed', 'gannsquare', 'gannfan'],
+      },
+    ],
+  },
+  { id: 'measure', tools: ['measure'] },
   { id: 'positions', tools: ['long', 'short'] },
 ];
 
@@ -349,6 +434,7 @@ function setActive(v, force = false) {
   syncTitle();
   watchlistList.setActive(v.state.symbol);
   marketsList.setActive(v.state.symbol);
+  moversPanel.setActive(v.state.symbol);
   setToolUI(v.drawings.tool);
   tester.setView(v);
   newsPanel.syncSymbol();
@@ -726,10 +812,10 @@ function syncTitle() {
   if (!v) return;
   const last = v.lastBar;
   const prev = v.bars[v.bars.length - 2];
-  if (!last || !v.feed) { document.title = `${v.ticker} · Wickline`; return; } // loading or failed
+  if (!last || !v.feed) { document.title = `${v.ticker} · Tradeliner`; return; } // loading or failed
   if (v.replay) { document.title = t('app.titleReplay', { ticker: v.ticker, price: v.formatPrice(last.close) }); return; }
   const pct = prev ? ((last.close - prev.close) / prev.close) * 100 : 0;
-  document.title = `${v.ticker} ${v.formatPrice(last.close)} ${pct >= 0 ? '▲' : '▼'}${fixed(Math.abs(pct), 2)}% · Wickline`;
+  document.title = `${v.ticker} ${v.formatPrice(last.close)} ${pct >= 0 ? '▲' : '▼'}${fixed(Math.abs(pct), 2)}% · Tradeliner`;
 }
 
 let toastTimer;
@@ -743,6 +829,7 @@ function toast(msg) {
 
 $('#chart-type').addEventListener('change', (e) => activeView?.setChartType(e.target.value));
 $('#log-btn').addEventListener('click', () => activeView?.setLogScale(!activeView.state.logScale));
+$('#forecast-btn')?.addEventListener('click', () => activeView?.runForecast());
 $('#shot-btn').addEventListener('click', () => activeView?.screenshot());
 $('#pop-btn').addEventListener('click', () => activeView && popout(activeView));
 $('#compare-btn').addEventListener('click', () => search.open('compare'));
@@ -926,10 +1013,13 @@ $('#toolbar').addEventListener('click', (e) => {
   if (!b || !activeView) return;
   if (b.dataset.more) {
     const g = TOOL_GROUPS.find((x) => x.id === b.dataset.more);
-    toolMenu.innerHTML = g.tools.map((id) => `<div class="tool-menu-row">
+    const rowHtml = (id) => `<div class="tool-menu-row">
       <button class="layout-opt" data-pick="${id}">${TOOL_ICONS[id]}<span>${TOOLS[id].label}</span><kbd>${TOOL_KEYS[id] || ''}</kbd></button>
       <button type="button" class="tool-favorite" data-favorite="${id}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
-    </div>`).join('');
+    </div>`;
+    toolMenu.innerHTML = g.sections
+      ? g.sections.map((sec) => `<div class="tool-menu-sec">${sec.title}</div>${sec.tools.map(rowHtml).join('')}`).join('')
+      : g.tools.map(rowHtml).join('');
     syncFavoriteButtons();
     openMenu(toolMenu, b.closest('.tool-group'), { side: true });
     return;
@@ -1146,6 +1236,21 @@ const optionsPanel = new OptionsPanel({
   getActiveSymbol: () => activeView?.state.symbol,
 });
 $('#op-btn').addEventListener('click', () => optionsPanel.toggle());
+
+// Pump Scanner: hourly Binance USDT-M perpetuals scanner & paper journal.
+const pumpScanner = new PumpScannerPanel({
+  onPick: (full, tf) => {
+    activeView?.setSymbol(full);
+    if (tf) activeView?.setTimeframe(tf);
+  },
+  evaluate: !POPOUT,
+});
+$('#ps-btn').addEventListener('click', () => pumpScanner.toggle());
+
+const kronosLab = new KronosLabPanel({
+  onJumpToForecast: (sample) => activeView?.overlayLabForecast(sample),
+});
+$('#kl-btn')?.addEventListener('click', () => kronosLab.toggle());
 scriptStore.onChange(() => { if (!indModal.hidden) renderIndicatorList(); });
 
 // ---------------------------------------------------------------------------
@@ -1188,10 +1293,22 @@ function setWatchlist(list) {
     : { full: e })));
   watchlistList.setActive(activeView?.state.symbol);
   marketsList.refreshStars();
+  moversPanel.refreshStars();
 }
 
 // Markets: complete markets (every US stock and ETF, every crypto pair), curated lists, screeners.
 const marketsList = new MarketBrowser($('#mk-rows'), $('#mk-count'), {
+  onSelect: (full) => activeView?.setSymbol(full),
+  onStar: (full) => {
+    const on = watchSymbols.includes(full);
+    setWatchlist(on ? watchSymbols.filter((s) => s !== full) : [...watchSymbols, full]);
+    toast(on ? t('app.wl.removed', { ticker: displayTicker(full) }) : t('app.wl.added', { ticker: displayTicker(full) }));
+  },
+  isStarred: (full) => watchSymbols.includes(full),
+});
+
+// Binance 24h Movers: most up (top gainers) and most down (top losers) over the past 24 hours.
+const moversPanel = new MoversPanel($('[data-panel="movers"]'), {
   onSelect: (full) => activeView?.setSymbol(full),
   onStar: (full) => {
     const on = watchSymbols.includes(full);
@@ -1291,6 +1408,8 @@ function showTab(tab) {
   } else {
     marketsList.stop(); // don't stream quotes for a hidden list
   }
+  if (tab === 'movers') moversPanel.resume();
+  else moversPanel.stop();
 }
 document.querySelector('.side-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
@@ -1322,7 +1441,7 @@ const alerts = new AlertManager({
     $('#alert-toasts').prepend(card);
     setTimeout(() => card.remove(), 60000);
     if ('Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(`Wickline: ${what}`, { body: a.message || t('alert.notifyBody', { price: a.triggerPrice }), tag: a.id }); } catch { /* ignore */ }
+      try { new Notification(`Tradeliner: ${what}`, { body: a.message || t('alert.notifyBody', { price: a.triggerPrice }), tag: a.id }); } catch { /* ignore */ }
     }
   },
   onChange: (items) => {
@@ -1434,6 +1553,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (isTyping(e) || anyModal() || !activeView) return;
+  if (e.key === 'Enter' && !e.altKey && !e.ctrlKey && !e.metaKey && activeView.drawings.finishPending()) { e.preventDefault(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && activeView.deleteSelectedDrawing()) { e.preventDefault(); return; }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd' && activeView.duplicateSelectedDrawing()) { e.preventDefault(); return; }
   // Drawings: undo Ctrl+Z, redo Ctrl+Y or Ctrl+Shift+Z (Cmd on a Mac). In a text box they stay the box's own.
@@ -1454,7 +1574,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const k = e.key.toLowerCase();
     if (k === 'a') { openAlertDialog(); e.preventDefault(); return; }
-    const tool = { t: 'trend', h: 'hline', v: 'vline', r: 'rect', f: 'fib', c: 'channel', m: 'measure', x: 'text', w: 'avwap', arrowup: 'arrowUp', arrowdown: 'arrowDown' }[k];
+    const tool = { t: 'trend', h: 'hline', j: 'hray', v: 'vline', r: 'rect', f: 'fib', c: 'crossline', m: 'measure', x: 'text', w: 'avwap', arrowup: 'arrowUp', arrowdown: 'arrowDown' }[k];
     if (tool) { selectTool(tool); e.preventDefault(); }
     return;
   }
@@ -1503,7 +1623,7 @@ dataMode().then((mode) => {
   syncHeader();
   showTab(store.get('sideTab', 'markets'));
 });
-if (POPOUT) document.title = `${activeView.ticker} · Wickline`;
+if (POPOUT) document.title = `${activeView.ticker} · Tradeliner`;
 
 // Desktop app: tell the user when a newer version is on GitHub Releases (they can turn it off).
 async function updateCheck() {

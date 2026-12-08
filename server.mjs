@@ -27,6 +27,11 @@ import { offsetAt } from './lib/tz.mjs';
 import { History } from './lib/history.mjs';
 import { monthOf } from './lib/history-store.mjs';
 import { alpacaSymbol, alpacaBars, inUsSession, isBinanceProvider } from './lib/history-sources.mjs';
+import { scanBinanceFutures, getLatestScan } from './lib/pump-scanner.mjs';
+import { ResearchStore, DATASETS } from './lib/research-store.mjs';
+import { KronosBridge } from './lib/kronos-bridge.mjs';
+import { KronosLabBridge, LAB_MODELS, listCheckpoints } from './lib/kronos-lab-bridge.mjs';
+import { KronosLabRunner } from './lib/kronos-lab-runner.mjs';
 import os from 'node:os';
 
 // The app's version (package.json), reported by /api/health for the desktop app's update notice.
@@ -308,6 +313,7 @@ async function freshenTail(symbol, cfg, json, out, prepost) {
 // ---------------------------------------------------------------------------
 
 let history = null;
+let researchStore = null;
 const yahooInfo = new Map(); // symbol -> { tz, off, sessionOpen, type, currency } from its last chart
 const recorded = new Map(); // series -> when a live answer was last kept
 
@@ -1323,6 +1329,124 @@ async function handleApi(url, req, res) {
       const q = (p.get('q') || '').trim();
       return sendJson(res, 200, q ? await yahooSearch(q) : []);
     }
+    if (url.pathname === '/api/pump/scan') {
+      if (p.get('cached') === '1' && getLatestScan()) return sendJson(res, 200, getLatestScan());
+      const numOr = (k, d) => { const v = Number(p.get(k)); return Number.isFinite(v) ? v : d; };
+      const extra = (p.get('extra') || '').split(',').map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9]{2,20}$/.test(s)).slice(0, 100);
+      const data = await scanBinanceFutures({
+        pumpPct: numOr('pumpPct', 20),
+        volMult: numOr('volMult', 3),
+        fundingLimit: numOr('fundingLimit', 0.001),
+        extraSymbols: extra,
+      });
+      return sendJson(res, 200, data);
+    }
+    if (url.pathname === '/api/pump/telegram') {
+      if (req.method !== 'POST') return sendPrivate(res, 405, { error: 'Method not allowed' });
+      if (!trustedRequest(req)) return sendPrivate(res, 403, { error: 'Forbidden' });
+      const body = await readJson(req);
+      const token = String(body.token || '').trim();
+      const chatId = String(body.chatId || '').trim();
+      const text = String(body.text || '').slice(0, 4000);
+      if (!/^\d{5,15}:[A-Za-z0-9_-]{20,80}$/.test(token) || !chatId || !text) {
+        return sendPrivate(res, 400, { error: 'Invalid Telegram token, chat ID, or message' });
+      }
+      const tg = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, text }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const tgJson = await tg.json().catch(() => null);
+      if (!tg.ok || !tgJson?.ok) {
+        return sendPrivate(res, 502, { error: tgJson?.description || `Telegram HTTP ${tg.status}` });
+      }
+      return sendPrivate(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/forecast/status') {
+      if (!trustedRequest(req)) return sendPrivate(res, 403, { error: 'Forbidden' });
+      return sendPrivate(res, 200, kronosBridge.status());
+    }
+    if (url.pathname === '/api/forecast') {
+      if (req.method !== 'POST') return sendPrivate(res, 405, { error: 'Method not allowed' });
+      if (!trustedRequest(req)) return sendPrivate(res, 403, { error: 'Forbidden' });
+      try {
+        const body = await readJson(req, 512 * 1024);
+        return sendPrivate(res, 200, await kronosBridge.forecast(body));
+      } catch (e) {
+        return sendPrivate(res, e.status || 502, {
+          error: e.message || String(e),
+          fix: e.fix || null,
+          ...(e.have != null ? { have: e.have, required: e.required } : {}),
+        });
+      }
+    }
+    if (url.pathname.startsWith('/api/kronos-lab/')) {
+      if (!trustedRequest(req)) return sendPrivate(res, 403, { error: 'Forbidden' });
+      const route = url.pathname.slice('/api/kronos-lab/'.length);
+      try {
+        if (route === 'forecast-batch') {
+          if (req.method !== 'POST') return sendPrivate(res, 405, { error: 'Method not allowed' });
+          const body = await readJson(req, 4 * 1024 * 1024);
+          return sendPrivate(res, 200, await kronosLabBridge.forecastBatch(body));
+        }
+        if (route === 'models' && req.method === 'GET') {
+          return sendPrivate(res, 200, { models: LAB_MODELS, checkpoints: await listCheckpoints() });
+        }
+        if (route === 'runs' && req.method === 'GET') {
+          return sendPrivate(res, 200, { runs: await getLabRunner().listRuns() });
+        }
+        if (route === 'runs' && req.method === 'POST') {
+          const body = await readJson(req, 64 * 1024);
+          return sendPrivate(res, 200, await getLabRunner().startRun(body));
+        }
+        if (route === 'runs/pause' && req.method === 'POST') {
+          const body = await readJson(req);
+          return sendPrivate(res, 200, { ok: getLabRunner().pauseRun(body.runId) });
+        }
+        if (route.startsWith('runs/') && req.method === 'GET') {
+          const id = route.slice('runs/'.length);
+          const run = await getLabRunner().getRun(id);
+          return run ? sendPrivate(res, 200, run) : sendPrivate(res, 404, { error: 'Run not found' });
+        }
+        return sendPrivate(res, 404, { error: 'Not found' });
+      } catch (e) {
+        return sendPrivate(res, e.status || 502, { error: e.message || String(e) });
+      }
+    }
+    if (url.pathname.startsWith('/api/research/')) {
+      if (!researchStore) return sendJson(res, 404, { error: 'Research Data Store is off on this server' });
+      const route = url.pathname.slice('/api/research/'.length);
+      const numOpt = (k) => { const v = p.get(k); if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+      const cleanSym = (s) => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (route === 'status' && req.method === 'GET') {
+        return sendJson(res, 200, await researchStore.status());
+      }
+      if (route === 'update') {
+        if (req.method !== 'POST') return sendPrivate(res, 405, { error: 'Method not allowed' });
+        if (!trustedRequest(req)) return sendPrivate(res, 403, { error: 'Forbidden' });
+        if (researchStore.running) return sendPrivate(res, 200, { started: false, reason: 'already-running' });
+        const st = await researchStore.status();
+        if (Date.now() < st.banUntil) return sendPrivate(res, 200, { started: false, reason: 'banned', banUntil: st.banUntil });
+        researchStore.runUpdate().catch(() => {});
+        return sendPrivate(res, 200, { started: true });
+      }
+      if ((route === 'bars' || route === 'funding' || route === 'positioning') && req.method === 'GET') {
+        const symbol = cleanSym(p.get('symbol'));
+        if (!symbol) return sendJson(res, 400, { error: 'symbol required' });
+        const ds = route === 'bars' ? 'klines-1h' : route === 'funding' ? 'funding' : 'positioning-1h';
+        const rows = await researchStore.readDataset(ds, symbol, { from: numOpt('from'), to: numOpt('to') });
+        return sendJson(res, 200, { symbol, dataset: ds, rows });
+      }
+      if (route === 'bulk' && req.method === 'GET') {
+        const ds = p.get('dataset') || 'klines-1h';
+        if (!Object.hasOwn(DATASETS, ds)) return sendJson(res, 400, { error: 'Unknown dataset' });
+        const symbols = (p.get('symbols') || '').split(',').map(cleanSym).filter(Boolean).slice(0, 100);
+        if (!symbols.length) return sendJson(res, 400, { error: 'symbols required' });
+        return sendJson(res, 200, await researchStore.readBulk(ds, symbols, { from: numOpt('from'), to: numOpt('to') }));
+      }
+      return sendJson(res, 404, { error: 'Not found' });
+    }
     return sendJson(res, 404, { error: 'Not found' });
   } catch (e) {
     return sendJson(res, e.status || 502, { error: e.message || String(e) });
@@ -1364,7 +1488,7 @@ async function handleRequest(req, res) {
 async function routeRequest(req, res) {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
-  const historyPost = req.method === 'POST' && url.pathname.startsWith('/api/history/');
+  const historyPost = req.method === 'POST' && (url.pathname.startsWith('/api/history/') || url.pathname === '/api/pump/telegram' || url.pathname === '/api/research/update' || url.pathname === '/api/forecast' || url.pathname.startsWith('/api/kronos-lab/'));
   if (req.method !== 'GET' && !historyPost) { res.writeHead(405); return res.end(); }
   if (url.pathname.startsWith('/api/')) return handleApi(url, req, res);
 
@@ -1375,15 +1499,32 @@ async function routeRequest(req, res) {
   return serveFile(filePath, res);
 }
 
+let kronosBridge = new KronosBridge();
+let kronosLabBridge = new KronosLabBridge();
+let kronosLabRunner = null;
+function getLabRunner() {
+  if (!kronosLabRunner) {
+    kronosLabRunner = new KronosLabRunner({ labBridge: kronosLabBridge, researchStore, history });
+  }
+  return kronosLabRunner;
+}
+
 /**
  * Starts the server (also used by the desktop app). Resolves with the port it listens on.
  * dataDir: where downloaded history is kept (none: no downloaded history).
  */
-export function startServer({ port = PORT, host = HOST, dataDir = null } = {}) {
+export function startServer({ port = PORT, host = HOST, dataDir = null, researchDir = null, kronos = null, kronosLab = null } = {}) {
+  if (kronos) kronosBridge = kronos;
+  if (kronosLab) { kronosLabBridge = kronosLab; kronosLabRunner = null; }
   if (dataDir && !history) history = new History({ dir: dataDir, sources: { yahoo: { first: async () => null, month: null } } });
+  if ((dataDir || researchDir) && !researchStore) {
+    researchStore = new ResearchStore({ dir: researchDir || path.join(ROOT, 'data', 'research') });
+    researchStore.startScheduler();
+  }
   return new Promise((resolve, reject) => {
     const server = http.createServer(handleRequest);
     server.once('error', reject);
+    server.on('close', () => { kronosBridge.shutdown(); kronosLabBridge.shutdown(); });
     server.listen(port, host, () => resolve({ server, port: server.address().port }));
   });
 }

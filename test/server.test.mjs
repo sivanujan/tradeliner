@@ -25,7 +25,7 @@ await test('serves the app', async () => {
   const r = await get('/');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /html/);
-  assert.match(await r.text(), /<title>Wickline<\/title>/);
+  assert.match(await r.text(), /<title>Tradeliner<\/title>/);
 });
 
 await test('the app page has a Content-Security-Policy, and index.html the same for a static copy', async () => {

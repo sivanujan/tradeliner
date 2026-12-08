@@ -18,6 +18,7 @@ import { LIMITS, coerceParam, coerceParams, safeColor } from './script-sanitize.
 import { esc, formatNumber, formatVolume, uid, withAlpha, fixed, decimalComma } from './util.js';
 import { t, lang, locale } from './i18n.js';
 import { startDownload, whenDownloaded, formatBytes } from './history.js';
+import { ForecastController } from './kronos-forecast.js';
 
 const DAY = 86400;
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
@@ -323,6 +324,26 @@ export class ChartView {
         <span class="rp-time"></span>
         <button data-rp="exit" class="rp-exit" title="${t('chart.replay.exitTitle')}">${t('chart.replay.exit')}</button>
       </div>
+      <div class="kf-panel" hidden>
+        <div class="kf-head">
+          <span class="kf-badge">Kronos Forecast</span>
+          <div class="kf-modes" role="group" aria-label="Forecast mode">
+            <button type="button" class="kf-mode on" data-kf-mode="single">Single Path</button>
+            <button type="button" class="kf-mode" data-kf-mode="multi">Multi-Path</button>
+          </div>
+        </div>
+        <div class="kf-status"></div>
+        <div class="kf-time" hidden></div>
+        <div class="kf-summary" hidden></div>
+        <div class="kf-err" hidden></div>
+        <div class="kf-actions">
+          <label class="kf-auto" title="Update forecast only when a new candle closes">
+            <input type="checkbox" data-kf="auto">
+            <span>Auto-update</span>
+          </label>
+          <button type="button" class="tb-btn kf-hide" data-kf="hide">Hide</button>
+        </div>
+      </div>
       <div class="cell-tools">
         <button data-cell="max" title="${t('chart.maxTitle')}" aria-label="${t('chart.maxAria')}">${ICON_MAX}</button>
         <button data-cell="pop" title="${t('chart.popout')}" aria-label="${t('chart.popout')}">${ICON_POP}</button>
@@ -368,6 +389,19 @@ export class ChartView {
     this.paperFills = [];
     this.paperMarkers = null;
     this.drag = null;
+    this.forecastSeries = null;
+    this.forecastMedianSeries = null;
+    this.forecastBandData = [];
+    this.forecastBandPrimitive = null;
+    this.forecast = new ForecastController(this, {
+      onRender: (payload) => this.renderForecast(payload),
+      onStatus: (st) => this.syncForecastUI(st),
+    });
+    this.q('[data-kf="auto"]').addEventListener('change', (e) => this.forecast.setAutoUpdate(e.target.checked));
+    this.q('[data-kf="hide"]').addEventListener('click', () => this.forecast.hide());
+    for (const btn of this.el.querySelectorAll('[data-kf-mode]')) {
+      btn.addEventListener('click', () => this.forecast.setMode(btn.dataset.kfMode));
+    }
 
     this.drawings = new DrawingLayer({
       formatPrice: (v) => this.formatPrice(v),
@@ -483,6 +517,7 @@ export class ChartView {
       window.addEventListener('pointerup', up);
     }, true);
     this.chartEl.addEventListener('dblclick', (e) => {
+      if (this.drawings.finishPending()) { e.preventDefault(); return; }
       const p = this.paneCoords(e);
       if (!p || this.replayPick || this.drawings.tool !== 'cursor') return;
       const id = this.drawings.hitTest(p.x, p.y);
@@ -1364,6 +1399,7 @@ export class ChartView {
 
   destroy() {
     this.destroyed = true;
+    this.forecast?.hide();
     clearInterval(this.replay?.timer);
     VIEWS.delete(this);
     this.loadGen++;
@@ -1477,6 +1513,7 @@ export class ChartView {
 
   async load() {
     const gen = ++this.loadGen;
+    this.forecast?.resetForMarketChange();
     this.pauseReplay();
     this.feed?.close();
     this.feed = null;
@@ -1862,7 +1899,199 @@ export class ChartView {
     this.drawings.setBars(this.bars);
     this.updateLegend(this.lastCrosshair);
     this.updateQuickTrade();
+    try { this.forecast?.onCandleUpdate(); } catch (e) { console.warn('Forecast update error:', e); }
     this.hooks.onUpdate?.(this);
+  }
+
+  // --- Kronos forecast --------------------------------------------------------
+  runForecast() {
+    return this.forecast?.run();
+  }
+
+  async overlayLabForecast(sample) {
+    if (!sample || this.destroyed) return;
+    const fullSym = sample.symbol.includes(':') ? sample.symbol : `BINANCEF:${sample.symbol}`;
+    if (this.state.symbol !== fullSym) this.setSymbol(fullSym);
+    if (this.state.tf !== sample.tf) this.setTimeframe(sample.tf);
+    // Wait briefly if bars are still loading
+    for (let i = 0; i < 20 && (!this.bars.length || this.status === 'connecting'); i++) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const tzOffset = this.meta?.tzOffset || 0;
+    const bands = Array.isArray(sample.bands)
+      ? sample.bands.map((b) => ({ time: b.time + tzOffset, p10: b.p10, p50: b.p50, p90: b.p90 }))
+      : [];
+    const candles = Array.isArray(sample.predictions)
+      ? sample.predictions.map((p) => ({ time: p.time + tzOffset, open: p.open, high: p.high, low: p.low, close: p.close }))
+      : [];
+    this.renderForecast({ mode: bands.length ? 'multi' : 'single', candles, bands });
+    const anchor = (sample.lastTime || sample.t) + tzOffset;
+    const span = (this.tf?.sec || 3600) * 40;
+    try {
+      this.chart.timeScale().setVisibleRange({ from: anchor - span, to: anchor + span / 2 });
+    } catch { /* ignore if out of loaded range */ }
+  }
+
+  renderForecast(payload) {
+    if (this.destroyed || !this.chart) return;
+    const prevRange = this.chart.timeScale().getVisibleLogicalRange();
+    const candles = Array.isArray(payload) ? payload : (payload?.candles || []);
+    const bands = Array.isArray(payload) ? [] : (payload?.bands || []);
+
+    if (!candles.length && !bands.length) {
+      if (this.forecastSeries) this.forecastSeries.setData([]);
+      if (this.forecastMedianSeries) this.forecastMedianSeries.setData([]);
+      this.forecastBandData = [];
+      this.forecastBandPrimitive?._request?.();
+      return;
+    }
+
+    if (bands.length) {
+      if (this.forecastSeries) this.forecastSeries.setData([]);
+      this.forecastBandData = bands;
+      if (!this.forecastMedianSeries) {
+        this.forecastMedianSeries = this.chart.addSeries(LWC.LineSeries, {
+          priceFormat: this.priceFormat(),
+          priceScaleId: 'right',
+          color: '#38BDF8',
+          lineWidth: 2,
+          lastValueVisible: true,
+          priceLineVisible: false,
+          title: 'Model Path Spread',
+          autoscaleInfoProvider: (base) => {
+            const res = base();
+            if (!this.forecastBandData.length) return res;
+            let minV = Infinity, maxV = -Infinity;
+            for (const b of this.forecastBandData) {
+              if (b.p10 < minV) minV = b.p10;
+              if (b.p90 > maxV) maxV = b.p90;
+            }
+            if (!Number.isFinite(minV) || !Number.isFinite(maxV)) return res;
+            const pr = res?.priceRange;
+            return {
+              ...res,
+              priceRange: pr
+                ? { minValue: Math.min(pr.minValue, minV), maxValue: Math.max(pr.maxValue, maxV) }
+                : { minValue: minV, maxValue: maxV },
+            };
+          },
+        }, 0);
+        const view = this;
+        this.forecastBandPrimitive = {
+          _chart: null,
+          _series: null,
+          _request: null,
+          attached({ chart, series, requestUpdate }) { this._chart = chart; this._series = series; this._request = requestUpdate; },
+          detached() { this._chart = null; this._series = null; this._request = null; },
+          updateAllViews() {},
+          paneViews() {
+            return [{
+              zOrder: () => 'bottom',
+              renderer: () => ({
+                draw: (target) => {
+                  const data = view.forecastBandData;
+                  if (!data.length || !this._chart || !this._series) return;
+                  const ts = this._chart.timeScale();
+                  const pts = [];
+                  for (const pt of data) {
+                    const x = ts.timeToCoordinate(pt.time);
+                    const y10 = this._series.priceToCoordinate(pt.p10);
+                    const y90 = this._series.priceToCoordinate(pt.p90);
+                    if (x != null && y10 != null && y90 != null) pts.push([x, y90, y10]);
+                  }
+                  if (pts.length < 2) return;
+                  target.useMediaCoordinateSpace(({ context: ctx }) => {
+                    ctx.beginPath();
+                    pts.forEach(([x, yTop], k) => (k ? ctx.lineTo(x, yTop) : ctx.moveTo(x, yTop)));
+                    for (let k = pts.length - 1; k >= 0; k--) ctx.lineTo(pts[k][0], pts[k][2]);
+                    ctx.closePath();
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.20)';
+                    ctx.fill();
+                  });
+                },
+              }),
+            }];
+          },
+        };
+        this.forecastMedianSeries.attachPrimitive(this.forecastBandPrimitive);
+      } else {
+        this.forecastMedianSeries.applyOptions({ priceFormat: this.priceFormat() });
+      }
+      this.forecastMedianSeries.setData(bands.map((b) => ({ time: b.time, value: b.p50 })));
+      this.forecastBandPrimitive?._request?.();
+    } else {
+      this.forecastBandData = [];
+      if (this.forecastMedianSeries) this.forecastMedianSeries.setData([]);
+      this.forecastBandPrimitive?._request?.();
+      if (!this.forecastSeries) {
+        this.forecastSeries = this.chart.addSeries(LWC.CandlestickSeries, {
+          priceFormat: this.priceFormat(),
+          priceScaleId: 'right',
+          lastValueVisible: true,
+          priceLineVisible: false,
+          title: 'Kronos Forecast',
+          upColor: 'rgba(56, 189, 248, 0.78)',
+          downColor: 'rgba(168, 85, 247, 0.78)',
+          borderVisible: true,
+          borderUpColor: '#38BDF8',
+          borderDownColor: '#A855F7',
+          wickUpColor: '#38BDF8',
+          wickDownColor: '#A855F7',
+        }, 0);
+      } else {
+        this.forecastSeries.applyOptions({ priceFormat: this.priceFormat() });
+      }
+      this.forecastSeries.setData(candles);
+    }
+
+    if (prevRange && Number.isFinite(prevRange.from) && Number.isFinite(prevRange.to)) {
+      const n = this.bars.length;
+      if (prevRange.to >= n - 3 && prevRange.to < n + 7) {
+        const shift = (n + 7) - prevRange.to;
+        this.chart.timeScale().setVisibleLogicalRange({ from: prevRange.from + shift, to: prevRange.to + shift });
+      } else {
+        this.chart.timeScale().setVisibleLogicalRange(prevRange);
+      }
+    }
+  }
+
+  syncForecastUI(st) {
+    const panel = this.q('.kf-panel');
+    if (!panel) return;
+    panel.hidden = !st.visible;
+    if (!st.visible) return;
+    const statusEl = panel.querySelector('.kf-status');
+    const timeEl = panel.querySelector('.kf-time');
+    const summaryEl = panel.querySelector('.kf-summary');
+    const errEl = panel.querySelector('.kf-err');
+    const autoEl = panel.querySelector('[data-kf="auto"]');
+    if (autoEl) autoEl.checked = !!st.autoUpdate;
+    for (const btn of panel.querySelectorAll('[data-kf-mode]')) {
+      btn.classList.toggle('on', btn.dataset.kfMode === st.mode);
+    }
+    statusEl.textContent = st.statusText || '';
+    timeEl.hidden = !st.dataTimeText;
+    timeEl.textContent = st.dataTimeText || '';
+    summaryEl.hidden = !st.summaryText;
+    summaryEl.textContent = st.summaryText || '';
+    if (st.errorText) {
+      errEl.hidden = false;
+      if (st.fixText?.startsWith('SWITCH_PERP:')) {
+        const targetSym = st.fixText.slice('SWITCH_PERP:'.length);
+        errEl.textContent = st.errorText + ' ';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tb-btn kf-switch';
+        btn.textContent = `Switch to ${targetSym.replace('BINANCEF:', '')}.P`;
+        btn.addEventListener('click', () => this.setSymbol(targetSym));
+        errEl.append(btn);
+      } else {
+        errEl.textContent = st.fixText ? `${st.errorText} (${st.fixText})` : st.errorText;
+      }
+    } else {
+      errEl.hidden = true;
+      errEl.textContent = '';
+    }
   }
 
   // --- bar replay ---------------------------------------------------------------

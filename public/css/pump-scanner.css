@@ -1,0 +1,43 @@
+/* Pump Scanner bottom/side panel */
+.pump-panel { border-top: 1px solid var(--border); background: var(--bg); }
+.ps-bar-tools { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+.ps-tabs { display: flex; gap: 4px; }
+.ps-tab { padding: 3px 9px; border-radius: 4px; font-size: 12px; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+.ps-tab:hover { color: var(--text); background: var(--hover); }
+.ps-tab.active { color: var(--text); background: var(--panel); border-color: var(--border); }
+
+.ps-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; gap: 8px; }
+.ps-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
+.ps-status .ps-err { color: var(--down); }
+
+.ps-calc { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 12px; }
+.ps-calc label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.ps-calc input[type="number"], .ps-settings input[type="number"], .ps-settings input[type="text"], .ps-settings input[type="password"] {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 12px; width: 72px;
+}
+.ps-settings input[type="text"], .ps-settings input[type="password"] { width: 180px; }
+.ps-warn { color: var(--down); font-weight: 600; }
+
+.ps-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ps-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ps-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); white-space: nowrap; }
+.ps-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.06)); white-space: nowrap; }
+.ps-table tr.ps-row { cursor: pointer; }
+.ps-table tr.ps-row:hover { background: var(--hover); }
+.ps-sym { font-weight: 600; color: var(--text); }
+.ps-up { color: var(--up); }
+.ps-down { color: var(--down); }
+
+.ps-badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.ps-badge.ok { background: rgba(46, 189, 133, 0.16); color: var(--up); }
+.ps-badge.warn { background: rgba(246, 70, 93, 0.16); color: var(--down); }
+.ps-badge.info { background: rgba(79, 163, 247, 0.16); color: #4FA3F7; }
+.ps-badge.muted { background: rgba(142, 138, 130, 0.18); color: var(--muted); }
+
+.ps-summary { display: flex; flex-wrap: wrap; gap: 16px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 12px; }
+.ps-summary-group { display: flex; align-items: center; gap: 10px; }
+.ps-summary-title { font-weight: 600; color: var(--text); }
+
+.ps-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding: 6px 0; font-size: 12px; }
+.ps-set-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.ps-empty { padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }

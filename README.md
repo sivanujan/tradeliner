@@ -441,6 +441,16 @@ The engine is plain JavaScript in `public/js/backtest.js`, covered by unit tests
 
 Past performance doesn't predict future results, and a backtest is only as good as its data and assumptions.
 
+## Pump Scanner
+
+Click **Pump Scanner** in the header toolbar to open the Binance USDT-M perpetual futures scanner.
+
+- **Schedule:** Scans all `TRADING` USDT-M perpetuals shortly after each 1H candle closes (`hh:00:30 UTC`), or on demand with **Scan now**.
+- **Rule:** On the last closed 1H candle `i`, flags symbols with `close[i] / close[i-24] - 1 >= 20%` and 24h quote volume `>= 3×` the prior 7-day daily average (`(sum[i-192..i-25]) / 7`), with a 72-hour per-symbol cooldown and a funding filter (`lastFundingRate > 0.1%` marked as high-funding and skipped).
+- **Trade Plan & Paper Journal:** Computes long-only `entry`, `stop = entry - 2 × ATR(14)`, `target = entry + 1.5 × (entry - stop)`, 24h time expiry, position sizing, and isolated liquidation estimate, and forward-tests signals automatically in a local Paper Journal (with CSV export and optional desktop/Telegram alerts).
+
+> This tool is for research and paper-testing only and is **not financial advice**. Past results don't predict future results.
+
 ### Adding a built-in indicator
 
 Built-ins live in `public/js/indicators.js`. Add an entry and it appears in the Indicators dialog with settings, legend values and live updates:
